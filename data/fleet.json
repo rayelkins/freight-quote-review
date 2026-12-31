@@ -1,0 +1,18 @@
+[
+  {
+    "origin": "Chicago, IL",
+    "destination": "Atlanta, GA",
+    "delivery_window": "Mon 06:00-10:00",
+    "available": true,
+    "available_trucks": 2,
+    "notes": "Dedicated dry-van team available for weekly Monday morning delivery."
+  },
+  {
+    "origin": "Chicago, IL",
+    "destination": "Atlanta, GA",
+    "delivery_window": "Sun 02:00-04:00",
+    "available": false,
+    "available_trucks": 0,
+    "notes": "No driver or equipment available to meet the Sunday overnight window."
+  }
+]

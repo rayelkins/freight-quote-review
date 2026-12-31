@@ -1,0 +1,10 @@
+{
+  "origin": "Chicago, IL",
+  "destination": "Atlanta, GA",
+  "weekly_frequency": 1,
+  "delivery_window": "Mon 06:00-10:00",
+  "outbound_price": "1500",
+  "return_load_confirmed": true,
+  "margin_floor": "0.15",
+  "currency": "USD"
+}

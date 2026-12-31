@@ -1,0 +1,9 @@
+[
+  {
+    "origin": "Chicago, IL",
+    "destination": "Atlanta, GA",
+    "round_trip_cost": "1350",
+    "confirmed_return_load_revenue": "150",
+    "currency": "USD"
+  }
+]
