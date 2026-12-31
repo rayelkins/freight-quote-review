@@ -4,7 +4,9 @@ A local freight-quoting demo that checks whether a quote is ready for approval, 
 
 ## Recorded demo (~1m29s)
 
-Download or open the local recording: [docs/lanesignal-demo.mp4](docs/lanesignal-demo.mp4) (`1440×1000`, ~3.9 MB — recording file link, not an inline player).
+
+
+https://github.com/user-attachments/assets/bb4b9cac-7c7b-4768-b1fb-6dae5d46bf26
 
 All routes, fleet counts, delivery windows, costs, and return-load figures in `data/*.json` are fictional demo data, and no bid is ever sent or persisted.
 
