@@ -5,8 +5,7 @@ A local freight-quoting demo that checks whether a quote is ready for approval, 
 ## Recorded demo (~1m29s)
 
 
-
-https://github.com/user-attachments/assets/bb4b9cac-7c7b-4768-b1fb-6dae5d46bf26
+https://github.com/user-attachments/assets/a29db448-e81f-47ef-ba59-ba18b3b25a41
 
 All routes, fleet counts, delivery windows, costs, and return-load figures in `data/*.json` are fictional demo data, and no bid is ever sent or persisted.
 
