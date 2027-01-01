@@ -1014,10 +1014,10 @@ body {
   }
 }
 
-/* Wide desktop: keep decision 40px after schematic (24px row gap + 16px margin) */
+/* Wide desktop: distribute header groups evenly across the navy panel */
 @media (min-width: 1161px) {
-  .header-decision {
-    margin-left: 16px;
+  .header-main-row {
+    justify-content: space-between;
   }
 }
 
