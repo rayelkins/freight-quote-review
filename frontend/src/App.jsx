@@ -47,13 +47,6 @@ function formatUsd(value, { whole = false } = {}) {
   return whole ? WHOLE_USD_FMT.format(numeric) : CURRENCY_FMT.format(numeric);
 }
 
-function formatCostUsd(value) {
-  if (value === null || value === undefined || value === "") return "—";
-  const numeric = Number(value);
-  if (!Number.isFinite(numeric)) return String(value);
-  return formatUsd(numeric, { whole: Number.isInteger(numeric) });
-}
-
 async function fetchDemoRequest(signal) {
   const res = await fetch("/quotes/demo-request", { signal });
   if (!res.ok) {
@@ -90,7 +83,6 @@ function formatFrequency(count) {
   return `${count}x / week`;
 }
 
-// ponytail: city name before comma avoids hardcoded hub codes for arbitrary edited routes
 function routeShortLabel(place) {
   if (!place) return "—";
   const trimmed = String(place).trim();
@@ -199,10 +191,17 @@ function statusToneClass(recommendation) {
   return "status-review";
 }
 
-function clampPercent(value) {
+const MARGIN_SCALE_MAX = 30;
+
+function clampPercent(value, max = MARGIN_SCALE_MAX) {
   const num = Number(value);
   if (!Number.isFinite(num)) return 0;
-  return Math.max(0, Math.min(35, num));
+  return Math.max(0, Math.min(max, num));
+}
+
+function isOverScaleMax(value, max = MARGIN_SCALE_MAX) {
+  const num = Number(value);
+  return Number.isFinite(num) && num > max;
 }
 
 function MarginScale({ baseline, current }) {
@@ -210,11 +209,16 @@ function MarginScale({ baseline, current }) {
   if (!active || active.margin_percent_display === null) return null;
 
   const floorPct = Number(active.margin_floor) * 100;
-  const maxScale = 30;
-  const toPos = (pct) => `${Math.max(0, Math.min(100, (clampPercent(pct) / maxScale) * 100))}%`;
+  const toPosNum = (pct) =>
+    Math.max(0, Math.min(100, (clampPercent(pct, MARGIN_SCALE_MAX) / MARGIN_SCALE_MAX) * 100));
+  const labelStyle = (posNum) => ({
+    left: `${posNum}%`,
+    transform: `translateX(-${posNum}%)`,
+  });
 
   const baselinePct = baseline?.margin_percent_display ?? null;
   const currentPct = current?.margin_percent_display ?? null;
+  const activePct = currentPct ?? baselinePct;
   const showDrop =
     baselinePct !== null &&
     currentPct !== null &&
@@ -223,8 +227,38 @@ function MarginScale({ baseline, current }) {
   const isBelowFloor =
     currentPct !== null && Number.isFinite(floorPct) && Number(currentPct) < floorPct;
 
+  const floorPos = toPosNum(floorPct);
+  const currentPos = toPosNum(activePct);
+  const baselinePos = baselinePct !== null ? toPosNum(baselinePct) : null;
+
+  const currentOverMax = isOverScaleMax(activePct);
+  const baselineOverMax = baselinePct !== null && isOverScaleMax(baselinePct);
+  const floorOverMax = isOverScaleMax(floorPct);
+  const anyOverMax = currentOverMax || baselineOverMax || floorOverMax;
+
+  // Choose non-overlapping vertical lanes for baseline relative to current and floor.
+  let baselineLane = "below";
+  if (showDrop && baselinePos !== null) {
+    const closeToCurrent = Math.abs(baselinePos - currentPos) < 22;
+    const closeToFloor = Math.abs(baselinePos - floorPos) < 22;
+    if (closeToCurrent) {
+      baselineLane = closeToFloor ? "below-2" : "above";
+    }
+  }
+
+  const scaleAriaLabel = [
+    `Floor at ${formatFractionAsPercent(active.margin_floor)}`,
+    `current margin ${activePct}%${currentOverMax ? " (above 30% scale maximum)" : ""}`,
+  ].join(", ");
+
+  const formatMarkerPct = (pct) =>
+    isOverScaleMax(pct) ? `${MARGIN_SCALE_MAX}%+` : `${pct}%`;
+
   return (
-    <div className="margin-scale" aria-label="Margin on outbound quote compared to floor">
+    <div
+      className={`margin-scale ${baselineLane === "below-2" ? "margin-scale-stacked" : ""}`.trim()}
+      aria-label="Margin on outbound quote compared to floor"
+    >
       <div className="margin-scale-header">
         <span className="scale-title">Margin on outbound quote vs floor</span>
         <span className="scale-meta mono">
@@ -233,41 +267,56 @@ function MarginScale({ baseline, current }) {
             : `${active.margin_percent_display}% (floor ${formatFractionAsPercent(active.margin_floor)})`}
         </span>
       </div>
-      <div className="scale-track" role="img" aria-label={`Floor at ${formatFractionAsPercent(active.margin_floor)}, current margin ${active.margin_percent_display}%`}>
+      <div className="scale-track" role="img" aria-label={scaleAriaLabel}>
         <div
           className={`scale-fill ${isBelowFloor ? "scale-fill-below" : ""}`}
-          style={{ width: toPos(currentPct ?? baselinePct) }}
+          style={{ width: `${currentPos}%` }}
         />
         <div
           className="scale-floor-line"
-          style={{ left: toPos(floorPct) }}
+          style={{ left: `${floorPos}%` }}
+        />
+        <span
+          className="scale-floor-label mono"
+          style={labelStyle(floorPos)}
         >
-          <span className="scale-floor-label mono">
-            {formatFractionAsPercent(active.margin_floor)} floor
-          </span>
-        </div>
+          {floorOverMax ? `${MARGIN_SCALE_MAX}%+ floor` : `${formatFractionAsPercent(active.margin_floor)} floor`}
+        </span>
         {baselinePct !== null && showDrop && (
-          <div
-            className="scale-marker scale-marker-baseline"
-            style={{ left: toPos(baselinePct) }}
-          >
-            <span className="scale-marker-tag mono">Base {baselinePct}%</span>
-          </div>
+          <>
+            <div
+              className="scale-marker scale-marker-baseline"
+              style={{ left: `${baselinePos}%` }}
+            />
+            <span
+              className={`scale-marker-tag scale-marker-tag-baseline mono scale-lane-${baselineLane}`}
+              style={labelStyle(baselinePos)}
+            >
+              Base {formatMarkerPct(baselinePct)}
+            </span>
+          </>
         )}
         <div
           className={`scale-marker scale-marker-current ${isBelowFloor ? "scale-marker-below" : ""}`}
-          style={{ left: toPos(currentPct ?? baselinePct) }}
+          style={{ left: `${currentPos}%` }}
+        />
+        <span
+          className={`scale-marker-tag scale-marker-tag-current mono scale-lane-below ${isBelowFloor ? "scale-tag-below" : ""}`}
+          style={labelStyle(currentPos)}
         >
-          <span className={`scale-marker-tag scale-marker-tag-current mono ${isBelowFloor ? "scale-tag-below" : ""}`}>
-            {currentPct ?? baselinePct}%
+          {formatMarkerPct(activePct)}
+        </span>
+        {anyOverMax && (
+          <span className="scale-max-cap mono" title={`Scale capped at ${MARGIN_SCALE_MAX}%`}>
+            Scale max {MARGIN_SCALE_MAX}%+
           </span>
-        </div>
+        )}
       </div>
     </div>
   );
 }
 
-function QuoteCard({ title, subtitle, result, muted = false, stale = false }) {
+function QuoteCard({ title, subtitle, result, muted = false, stale = false, busy = false }) {
   if (!result) {
     return (
       <section className={`quote-card ${muted ? "quote-card-muted" : ""}`}>
@@ -304,15 +353,16 @@ function QuoteCard({ title, subtitle, result, muted = false, stale = false }) {
 
   return (
     <section
-      className={`quote-card ${muted ? "quote-card-muted" : ""} ${stale ? "quote-card-stale" : ""} ${isRepriceCurrent ? "quote-card-reprice" : ""}`.trim()}
+      className={`quote-card ${muted ? "quote-card-muted" : ""} ${stale || busy ? "quote-card-stale" : ""} ${isRepriceCurrent && !busy ? "quote-card-reprice" : ""}`.trim()}
+      aria-busy={busy || undefined}
     >
       <div className="quote-card-head">
         <div>
           <h2>{title}</h2>
           <p className="card-subtitle">{subtitle}</p>
         </div>
-        <span className={`status-badge ${stale ? "status-empty" : statusToneClass(result.recommendation)}`}>
-          {stale ? "Out of date" : result.recommendation}
+        <span className={`status-badge ${busy ? "status-pending" : stale ? "status-empty" : statusToneClass(result.recommendation)}`}>
+          {busy ? "Updating…" : stale ? "Out of date" : result.recommendation}
         </span>
       </div>
 
@@ -397,6 +447,25 @@ export default function App() {
   const requestSeqRef = useRef(0);
   const abortRef = useRef(null);
   const errorBannerRef = useRef(null);
+  const announceTimerRef = useRef(null);
+
+  function announceStatus(message) {
+    if (announceTimerRef.current) {
+      window.clearTimeout(announceTimerRef.current);
+    }
+    setStatusAnnouncement("");
+    announceTimerRef.current = window.setTimeout(() => {
+      setStatusAnnouncement(message);
+    }, 50);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (announceTimerRef.current) {
+        window.clearTimeout(announceTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!pendingFocusTarget) return;
@@ -419,7 +488,7 @@ export default function App() {
       })
       .catch((err) => {
         if (err.name === "AbortError" || seq !== requestSeqRef.current) return;
-        setLoadError(err.message || "Failed to load demo request from FastAPI.");
+        setLoadError(err.message || "Can't reach the quoting service to load the sample quote.");
       });
     return () => controller.abort();
   }, []);
@@ -472,7 +541,7 @@ export default function App() {
     setPendingFocusTarget(null);
     setLoadError(null);
     setLocalDecision(null);
-    setStatusAnnouncement("Demo reset");
+    announceStatus("Demo reset");
 
     try {
       const nextForm = await fetchDemoRequest(controller.signal);
@@ -480,7 +549,7 @@ export default function App() {
       setForm(nextForm);
     } catch (err) {
       if (err.name === "AbortError" || seq !== requestSeqRef.current) return;
-      setLoadError(err.message || "Failed to load demo request from FastAPI.");
+      setLoadError(err.message || "Can't reach the quoting service to load the sample quote.");
     }
   }
 
@@ -508,7 +577,7 @@ export default function App() {
     setFieldErrors({});
     setPendingFocusTarget(null);
     setLocalDecision(null);
-    setStatusAnnouncement("Evaluating quote");
+    announceStatus("Evaluating quote");
 
     try {
       const response = await fetch("/quotes/evaluate", {
@@ -578,7 +647,7 @@ export default function App() {
             "Quote evaluation service is unavailable or timed out. No approval-ready quote was produced.",
           ],
         });
-        setStatusAnnouncement("Evaluation unavailable");
+        announceStatus("Evaluation unavailable");
         return;
       }
 
@@ -586,9 +655,9 @@ export default function App() {
         setErrorBanner({
           kind: "service",
           title: "Unexpected empty response",
-          details: ["The API returned an empty body. Approval remains disabled."],
+          details: ["The quoting service returned an empty response. Approval remains disabled."],
         });
-        setStatusAnnouncement("Evaluation unavailable");
+        announceStatus("Evaluation unavailable");
         return;
       }
 
@@ -606,23 +675,25 @@ export default function App() {
       if (body.status === "needs_review") {
         setErrorBanner({
           kind: "review",
-          title: "Needs review (tool evidence check)",
+          title: "Needs review — couldn't verify quote details",
           details: body.supporting_evidence?.validation_issues || [
-            "Required tool evidence did not match the current request.",
+            "Required verification records did not match the current request.",
           ],
         });
-        setStatusAnnouncement("Needs review");
+        announceStatus("Needs review");
       } else if (body.status === "ok") {
-        setStatusAnnouncement(body.recommendation);
+        announceStatus(body.recommendation);
       }
     } catch (err) {
       if (err.name === "AbortError" || seq !== requestSeqRef.current) return;
       setErrorBanner({
         kind: "network",
-        title: "Could not reach quoting API",
-        details: [err.message || "Network error while contacting FastAPI."],
+        title: "Can't reach the quoting service",
+        details: [
+          err.message || "Can't reach the quoting service. Check your connection and try again.",
+        ],
       });
-      setStatusAnnouncement("Evaluation unavailable");
+      announceStatus("Evaluation unavailable");
     } finally {
       if (seq === requestSeqRef.current) {
         setPending(false);
@@ -665,9 +736,7 @@ export default function App() {
     if (checked) {
       setPreviousRepriceRef(null);
     }
-    if (!pending) {
-      runEvaluation(nextForm);
-    }
+    runEvaluation(nextForm);
   }
 
   const latestMatchesForm =
@@ -727,6 +796,37 @@ export default function App() {
       ? "confirmed"
       : "empty"
     : "unverified";
+
+  const approveHelperText = (() => {
+    if (localDecision === "approved") {
+      return "Approved locally — no bid was sent.";
+    }
+    if (localDecision === "declined") {
+      return "Declined locally — no bid was sent.";
+    }
+    if (canApprove) {
+      return "Local demo action only. Never sends or persists a bid.";
+    }
+    if (pending) {
+      return "Evaluating quote… Actions unlock once the latest result arrives.";
+    }
+    if (!currentResult) {
+      return "Run an evaluation to enable Approve and Decline.";
+    }
+    if (!latestMatchesForm) {
+      return "Inputs changed — re-evaluate the quote to enable Approve and Decline.";
+    }
+    if (errorBanner || currentResult.status !== "ok") {
+      return "Approval is locked until quote details are verified.";
+    }
+    if (currentResult.feasibility === false) {
+      return "Approval is locked because delivery is not feasible for this window.";
+    }
+    if (currentResult.recommendation === "Reprice required") {
+      return "Margin is below floor — apply the minimum quote or adjust price to approve.";
+    }
+    return "Approval is not available for the current quote.";
+  })();
 
   const returnLegLabel =
     returnLegState === "confirmed"
@@ -817,11 +917,11 @@ export default function App() {
         <aside className="controls-panel" aria-label="Quote request inputs">
           <h2>Quote inputs</h2>
           <p className="panel-hint">
-            Loaded from the server fixture. Costs and fleet availability stay on the server.
+            Loaded from the sample quote. Route costs and fleet availability are verified automatically.
           </p>
 
           {form && (
-            <form onSubmit={handleSubmit} noValidate className="quote-form">
+            <form onSubmit={handleSubmit} noValidate className="quote-form" aria-busy={pending}>
               <div className={`scenario-control ${fieldErrors.return_load_confirmed ? "scenario-control-invalid" : ""}`.trim()}>
                 <label className="checkbox-row" htmlFor="return_load_confirmed">
                   <input
@@ -830,7 +930,6 @@ export default function App() {
                     type="checkbox"
                     checked={form.return_load_confirmed}
                     onChange={(e) => handleToggleReturnLoad(e.target.checked)}
-                    disabled={pending}
                     aria-invalid={Boolean(fieldErrors.return_load_confirmed) || undefined}
                     aria-describedby={fieldErrors.return_load_confirmed ? "return_load_confirmed-error" : undefined}
                   />
@@ -857,7 +956,6 @@ export default function App() {
                     type="text"
                     value={form.origin}
                     onChange={(e) => updateField("origin", e.target.value)}
-                    disabled={pending}
                     aria-invalid={Boolean(fieldErrors.origin) || undefined}
                     aria-describedby={fieldErrors.origin ? "origin-error" : undefined}
                   />
@@ -873,7 +971,6 @@ export default function App() {
                     type="text"
                     value={form.destination}
                     onChange={(e) => updateField("destination", e.target.value)}
-                    disabled={pending}
                     aria-invalid={Boolean(fieldErrors.destination) || undefined}
                     aria-describedby={fieldErrors.destination ? "destination-error" : undefined}
                   />
@@ -894,7 +991,6 @@ export default function App() {
                     className="mono"
                     value={form.outbound_price}
                     onChange={(e) => updateField("outbound_price", e.target.value)}
-                    disabled={pending}
                     aria-invalid={Boolean(fieldErrors.outbound_price) || undefined}
                     aria-describedby={fieldErrors.outbound_price ? "outbound_price-error" : undefined}
                   />
@@ -913,7 +1009,6 @@ export default function App() {
                     className="mono"
                     value={form.weekly_frequency}
                     onChange={(e) => updateField("weekly_frequency", e.target.value)}
-                    disabled={pending}
                     aria-invalid={Boolean(fieldErrors.weekly_frequency) || undefined}
                     aria-describedby={fieldErrors.weekly_frequency ? "weekly_frequency-error" : undefined}
                   />
@@ -932,7 +1027,6 @@ export default function App() {
                   className="mono"
                   value={form.delivery_window}
                   onChange={(e) => updateField("delivery_window", e.target.value)}
-                  disabled={pending}
                   aria-invalid={Boolean(fieldErrors.delivery_window) || undefined}
                   aria-describedby={fieldErrors.delivery_window ? "delivery_window-error" : undefined}
                 />
@@ -951,7 +1045,6 @@ export default function App() {
                   className="mono"
                   value={form.margin_floor}
                   onChange={(e) => updateField("margin_floor", e.target.value)}
-                  disabled={pending}
                   aria-invalid={Boolean(fieldErrors.margin_floor) || undefined}
                   aria-describedby={fieldErrors.margin_floor ? "margin_floor-error" : undefined}
                 />
@@ -1003,8 +1096,8 @@ export default function App() {
             >
               <strong>{errorBanner.title}</strong>
               <ul>
-                {errorBanner.details.map((line, idx) => (
-                  <li key={idx}>{line}</li>
+                {errorBanner.details.map((line) => (
+                  <li key={`${errorBanner.kind}-${line}`}>{line}</li>
                 ))}
               </ul>
             </div>
@@ -1032,11 +1125,11 @@ export default function App() {
           {showCostDelta && (
             <div className="cost-delta-strip" aria-label="Route cost change from baseline">
               <span className="cost-delta-item mono">
-                Return-load credit: {formatCostUsd(baselinePricing.return_load_credit)} → {formatCostUsd(currentPricing.return_load_credit)}
+                Return-load credit: {formatUsd(baselinePricing.return_load_credit)} → {formatUsd(currentPricing.return_load_credit)}
               </span>
               <span className="cost-delta-sep" aria-hidden="true">·</span>
               <span className="cost-delta-item mono">
-                Net route cost: {formatCostUsd(baselinePricing.net_route_cost)} → {formatCostUsd(currentPricing.net_route_cost)}
+                Net route cost: {formatUsd(baselinePricing.net_route_cost)} → {formatUsd(currentPricing.net_route_cost)}
               </span>
             </div>
           )}
@@ -1052,13 +1145,16 @@ export default function App() {
               title="Current scenario"
               subtitle={
                 currentResult
-                  ? latestMatchesForm
-                    ? `Evaluated in ${(currentResult.elapsed_ms / 1000).toFixed(2)}s`
-                    : "Out of date — evaluate again"
+                  ? pending
+                    ? "Refreshing with latest inputs…"
+                    : latestMatchesForm
+                      ? "Matches current inputs"
+                      : "Out of date — evaluate again"
                   : "Awaiting evaluation"
               }
               result={currentResult}
               stale={Boolean(currentResult && !latestMatchesForm)}
+              busy={Boolean(currentResult && pending)}
             />
           </div>
 
@@ -1075,30 +1171,34 @@ export default function App() {
               )}
               <button
                 type="button"
-                className="btn btn-approve"
+                className={`btn btn-approve ${localDecision === "approved" ? "btn-selected-approve" : ""}`.trim()}
                 disabled={!canApprove}
+                aria-pressed={localDecision === "approved"}
                 onClick={() => {
                   setLocalDecision("approved");
-                  setStatusAnnouncement("Approved locally");
+                  announceStatus("Approved locally");
                 }}
               >
-                Approve locally
+                {localDecision === "approved" ? "Approved locally" : "Approve locally"}
               </button>
               <button
                 type="button"
-                className="btn btn-secondary"
+                className={`btn btn-secondary ${localDecision === "declined" ? "btn-selected-decline" : ""}`.trim()}
                 disabled={!canDecline}
+                aria-pressed={localDecision === "declined"}
                 onClick={() => {
                   if (!canDecline) return;
                   setLocalDecision("declined");
-                  setStatusAnnouncement("Declined locally");
+                  announceStatus("Declined locally");
                 }}
               >
-                Decline
+                {localDecision === "declined" ? "Declined locally" : "Decline"}
               </button>
             </div>
-            <p className="action-disclaimer">
-              Local demo action only. Never sends or persists a bid.
+            <p
+              className={`action-disclaimer ${localDecision === "approved" ? "action-feedback-approved" : localDecision === "declined" ? "action-feedback-declined" : ""}`.trim()}
+            >
+              {approveHelperText}
             </p>
           </section>
 
@@ -1124,28 +1224,28 @@ export default function App() {
                 <span className="why-summary-content">
                   <span className="why-summary-title">Why this quote?</span>
                   <span className="why-summary-hint">
-                    Agent explanation, fleet and cost evidence, and tool log
+                    Summary note, fleet and cost details, and evaluation log
                   </span>
                 </span>
               </summary>
               <div className="why-body">
                 {verifiedInfeasibleDecline ? (
                   <div className="why-section">
-                    <h3>Verified reason (from fleet availability evidence)</h3>
+                    <h3>Verified reason (from fleet availability)</h3>
                     <p>{infeasibleReasonText}</p>
                   </div>
                 ) : verifiedNeedsReview ? (
                   <div className="why-section">
-                    <h3>Verified reason (from tool evidence check)</h3>
+                    <h3>Why this needs review</h3>
                     <p>
-                      Required server evidence could not be verified ({validationIssues.length}{" "}
+                      Required verification records could not be confirmed ({validationIssues.length}{" "}
                       {validationIssues.length === 1 ? "issue" : "issues"}). Approval remains locked
                       until valid fleet and route-cost records are returned.
                     </p>
                   </div>
                 ) : (
                   <div className="why-section">
-                    <h3>Agent explanation (separate from decision fields)</h3>
+                    <h3>Summary note</h3>
                     <p>
                       {activeHeadlineResult.agent_explanation ||
                         "No explanation was returned for this evaluation."}
@@ -1155,7 +1255,7 @@ export default function App() {
 
                 {activeHeadlineResult.supporting_evidence?.fleet && (
                   <div className="why-section">
-                    <h3>Fleet availability evidence</h3>
+                    <h3>Fleet availability</h3>
                     <p className="mono">
                       {activeHeadlineResult.supporting_evidence.fleet.available
                         ? `Available (${activeHeadlineResult.supporting_evidence.fleet.available_trucks} trucks)`
@@ -1170,7 +1270,7 @@ export default function App() {
 
                 {activeHeadlineResult.supporting_evidence?.route_costs && (
                   <div className="why-section">
-                    <h3>Server route cost evidence</h3>
+                    <h3>Route cost details</h3>
                     <p className="mono">
                       Round-trip cost:{" "}
                       {formatUsd(activeHeadlineResult.supporting_evidence.route_costs.round_trip_cost)}{" "}
@@ -1182,7 +1282,14 @@ export default function App() {
 
                 {activeHeadlineResult.supporting_evidence?.tool_calls?.length > 0 && (
                   <div className="why-section">
-                    <h3>Tool execution log</h3>
+                    <div className="why-section-head">
+                      <h3>Evaluation log</h3>
+                      {Number.isFinite(Number(activeHeadlineResult.elapsed_ms)) && (
+                        <span className="why-elapsed mono">
+                          Total {(activeHeadlineResult.elapsed_ms / 1000).toFixed(2)}s
+                        </span>
+                      )}
+                    </div>
                     <div className="table-scroll">
                       <table className="evidence-table">
                         <thead>
@@ -1194,16 +1301,21 @@ export default function App() {
                           </tr>
                         </thead>
                         <tbody>
-                          {activeHeadlineResult.supporting_evidence.tool_calls.map((call, idx) => (
-                            <tr key={idx}>
-                              <td className="mono">{call.tool_name}</td>
-                              <td>{call.outcome}</td>
-                              <td className="mono num">{call.elapsed_ms.toFixed(1)} ms</td>
-                              <td className="mono args-cell">
-                                {JSON.stringify(call.arguments)}
-                              </td>
-                            </tr>
-                          ))}
+                          {activeHeadlineResult.supporting_evidence.tool_calls.map((call) => {
+                            const argsJson = JSON.stringify(call.arguments);
+                            return (
+                              <tr key={`${call.tool_name}-${call.outcome}-${argsJson}`}>
+                                <td className="mono" data-label="Tool">{call.tool_name}</td>
+                                <td data-label="Outcome">{call.outcome}</td>
+                                <td className="mono num" data-label="Elapsed">
+                                  {call.elapsed_ms.toFixed(1)} ms
+                                </td>
+                                <td className="mono args-cell" data-label="Key arguments">
+                                  {argsJson}
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
