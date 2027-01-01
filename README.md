@@ -6,7 +6,11 @@ The core engineering decision is **where the model stops**: one local Strands ag
 
 ## Recorded Demo (~1m07s)
 
-Download or open the local recording: [docs/lanesignal-demo.mp4](docs/lanesignal-demo.mp4) (`~1.5 MB` MP4 file link — not an inline player).
+
+
+https://github.com/user-attachments/assets/19950986-c716-45f2-ba38-10f68d19e26c
+
+
 
 All routes, fleet counts, delivery windows, costs, and return-load figures in [`data/`](data/) are fictional demo data. No bid is ever sent or persisted.
 
