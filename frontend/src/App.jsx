@@ -14,6 +14,32 @@ const WHOLE_USD_FMT = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0,
 });
 
+const FIELD_LABELS = {
+  return_load_confirmed: "Return load confirmed",
+  origin: "Origin",
+  destination: "Destination",
+  outbound_price: "Outbound price",
+  weekly_frequency: "Weekly frequency",
+  delivery_window: "Delivery window",
+  margin_floor: "Margin floor",
+};
+
+const FIELD_ORDER = [
+  "return_load_confirmed",
+  "origin",
+  "destination",
+  "outbound_price",
+  "weekly_frequency",
+  "delivery_window",
+  "margin_floor",
+];
+
+function formatValidationMessage(rawMsg) {
+  const msg = String(rawMsg || "Enter a valid value.").trim();
+  if (!msg) return "Enter a valid value.";
+  return msg.endsWith(".") ? msg : `${msg}.`;
+}
+
 function formatUsd(value, { whole = false } = {}) {
   if (value === null || value === undefined || value === "") return "—";
   const numeric = Number(value);
@@ -278,7 +304,7 @@ function QuoteCard({ title, subtitle, result, muted = false, stale = false }) {
 
   return (
     <section
-      className={`quote-card ${muted ? "quote-card-muted" : ""} ${isRepriceCurrent ? "quote-card-reprice" : ""}`.trim()}
+      className={`quote-card ${muted ? "quote-card-muted" : ""} ${stale ? "quote-card-stale" : ""} ${isRepriceCurrent ? "quote-card-reprice" : ""}`.trim()}
     >
       <div className="quote-card-head">
         <div>
@@ -362,12 +388,25 @@ export default function App() {
   const [currentFingerprint, setCurrentFingerprint] = useState("");
   const [previousRepriceRef, setPreviousRepriceRef] = useState(null);
 
-  const [errorBanner, setErrorBanner] = useState(null); // { kind: 'validation'|'service'|'network', title, details }
+  const [errorBanner, setErrorBanner] = useState(null); // { kind: 'validation'|'service'|'network'|'review', title, details }
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [pendingFocusTarget, setPendingFocusTarget] = useState(null); // field id | 'error-summary' | null
   const [localDecision, setLocalDecision] = useState(null); // 'approved' | 'declined' | null
   const [statusAnnouncement, setStatusAnnouncement] = useState("");
 
   const requestSeqRef = useRef(0);
   const abortRef = useRef(null);
+  const errorBannerRef = useRef(null);
+
+  useEffect(() => {
+    if (!pendingFocusTarget) return;
+    if (pendingFocusTarget === "error-summary") {
+      errorBannerRef.current?.focus();
+    } else {
+      document.getElementById(pendingFocusTarget)?.focus();
+    }
+    setPendingFocusTarget(null);
+  }, [pendingFocusTarget, fieldErrors, errorBanner]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -389,7 +428,29 @@ export default function App() {
     setForm((prev) => ({ ...prev, [name]: value }));
     // Any relevant input edit immediately clears local approval/decline.
     setLocalDecision(null);
-    setErrorBanner(null);
+    setFieldErrors((prev) => {
+      if (!(name in prev)) return prev;
+      const next = { ...prev };
+      delete next[name];
+      return next;
+    });
+    setErrorBanner((prev) => {
+      if (!prev) return null;
+      if (prev.kind === "validation" && prev.fields?.includes(name)) {
+        const remainingFields = prev.fields.filter((f) => f !== name);
+        const remainingDetails = prev.entries
+          .filter((entry) => entry.field !== name)
+          .map((entry) => entry.message);
+        if (remainingDetails.length === 0) return null;
+        return {
+          ...prev,
+          fields: remainingFields,
+          entries: prev.entries.filter((entry) => entry.field !== name),
+          details: remainingDetails,
+        };
+      }
+      return null;
+    });
   }
 
   async function handleResetDemo() {
@@ -407,6 +468,8 @@ export default function App() {
     setCurrentFingerprint("");
     setPreviousRepriceRef(null);
     setErrorBanner(null);
+    setFieldErrors({});
+    setPendingFocusTarget(null);
     setLoadError(null);
     setLocalDecision(null);
     setStatusAnnouncement("Demo reset");
@@ -442,6 +505,8 @@ export default function App() {
 
     setPending(true);
     setErrorBanner(null);
+    setFieldErrors({});
+    setPendingFocusTarget(null);
     setLocalDecision(null);
     setStatusAnnouncement("Evaluating quote");
 
@@ -460,20 +525,47 @@ export default function App() {
       if (seq !== requestSeqRef.current) return; // Ignore stale body after reset/new request.
 
       if (response.status === 422) {
-        const details = Array.isArray(body?.detail)
-          ? body.detail.map((item) => {
-            const field = Array.isArray(item.loc)
-              ? item.loc.filter((part) => part !== "body").join(".")
-              : "request";
-            return `${field}: ${item.msg}`;
-          })
-          : ["One or more required fields are missing or invalid."];
+        const nextFieldErrors = {};
+        const entries = [];
+        if (Array.isArray(body?.detail)) {
+          for (const item of body.detail) {
+            const locParts = Array.isArray(item?.loc)
+              ? item.loc.filter((part) => part !== "body")
+              : [];
+            const fieldKey = locParts.length === 1 ? String(locParts[0]) : "";
+            const msg = formatValidationMessage(item?.msg);
+            if (fieldKey && Object.prototype.hasOwnProperty.call(FIELD_LABELS, fieldKey)) {
+              if (!nextFieldErrors[fieldKey]) {
+                nextFieldErrors[fieldKey] = msg;
+                entries.push({
+                  field: fieldKey,
+                  message: `${FIELD_LABELS[fieldKey]}: ${msg}`,
+                });
+              }
+            } else {
+              entries.push({
+                field: null,
+                message: "Check your quote inputs and try again.",
+              });
+            }
+          }
+        }
+        if (entries.length === 0) {
+          entries.push({
+            field: null,
+            message: "One or more required fields are missing or invalid.",
+          });
+        }
+        const matchedFields = FIELD_ORDER.filter((f) => f in nextFieldErrors);
+        setFieldErrors(nextFieldErrors);
         setErrorBanner({
           kind: "validation",
-          title: "Validation error (HTTP 422)",
-          details,
+          title: "Please fix the following before evaluating",
+          details: entries.map((e) => e.message),
+          fields: matchedFields,
+          entries,
         });
-        setStatusAnnouncement("Validation error");
+        setPendingFocusTarget(matchedFields[0] || "error-summary");
         return;
       }
 
@@ -564,6 +656,12 @@ export default function App() {
     setForm(nextForm);
     setLocalDecision(null);
     setErrorBanner(null);
+    setFieldErrors((prev) => {
+      if (!("return_load_confirmed" in prev)) return prev;
+      const next = { ...prev };
+      delete next.return_load_confirmed;
+      return next;
+    });
     if (checked) {
       setPreviousRepriceRef(null);
     }
@@ -582,6 +680,11 @@ export default function App() {
     latestMatchesForm &&
     currentResult?.status === "ok" &&
     currentResult?.approval_allowed === true;
+
+  const canDecline =
+    !pending &&
+    latestMatchesForm &&
+    Boolean(currentResult);
 
   const canApplyMinimum =
     !pending &&
@@ -710,34 +813,6 @@ export default function App() {
         </div>
       </header>
 
-      {loadError && (
-        <div className="banner banner-error" role="alert">
-          <strong>Unable to load demo request</strong>
-          <p>{loadError}</p>
-        </div>
-      )}
-
-      {errorBanner && (
-        <div
-          className={`banner ${errorBanner.kind === "review" ? "banner-review" : "banner-error"
-            }`}
-          role="alert"
-        >
-          <strong>{errorBanner.title}</strong>
-          <ul>
-            {errorBanner.details.map((line, idx) => (
-              <li key={idx}>{line}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {pending && (
-        <div className="banner banner-pending">
-          Running local pricing check with Strands and Ollama. Previous completed results remain visible below.
-        </div>
-      )}
-
       <main className="desk-grid">
         <aside className="controls-panel" aria-label="Quote request inputs">
           <h2>Quote inputs</h2>
@@ -747,7 +822,7 @@ export default function App() {
 
           {form && (
             <form onSubmit={handleSubmit} noValidate className="quote-form">
-              <div className="scenario-control">
+              <div className={`scenario-control ${fieldErrors.return_load_confirmed ? "scenario-control-invalid" : ""}`.trim()}>
                 <label className="checkbox-row" htmlFor="return_load_confirmed">
                   <input
                     id="return_load_confirmed"
@@ -756,12 +831,19 @@ export default function App() {
                     checked={form.return_load_confirmed}
                     onChange={(e) => handleToggleReturnLoad(e.target.checked)}
                     disabled={pending}
+                    aria-invalid={Boolean(fieldErrors.return_load_confirmed) || undefined}
+                    aria-describedby={fieldErrors.return_load_confirmed ? "return_load_confirmed-error" : undefined}
                   />
                   <span>
                     <strong>Return load confirmed</strong>
                     <span className="checkbox-sub">
                       Deduct confirmed return-load revenue from round-trip cost
                     </span>
+                    {fieldErrors.return_load_confirmed && (
+                      <span className="field-error" id="return_load_confirmed-error">
+                        {fieldErrors.return_load_confirmed}
+                      </span>
+                    )}
                   </span>
                 </label>
               </div>
@@ -776,7 +858,12 @@ export default function App() {
                     value={form.origin}
                     onChange={(e) => updateField("origin", e.target.value)}
                     disabled={pending}
+                    aria-invalid={Boolean(fieldErrors.origin) || undefined}
+                    aria-describedby={fieldErrors.origin ? "origin-error" : undefined}
                   />
+                  {fieldErrors.origin && (
+                    <span className="field-error" id="origin-error">{fieldErrors.origin}</span>
+                  )}
                 </label>
                 <label className="field" htmlFor="destination">
                   <span>Destination</span>
@@ -787,7 +874,12 @@ export default function App() {
                     value={form.destination}
                     onChange={(e) => updateField("destination", e.target.value)}
                     disabled={pending}
+                    aria-invalid={Boolean(fieldErrors.destination) || undefined}
+                    aria-describedby={fieldErrors.destination ? "destination-error" : undefined}
                   />
+                  {fieldErrors.destination && (
+                    <span className="field-error" id="destination-error">{fieldErrors.destination}</span>
+                  )}
                 </label>
               </div>
 
@@ -803,7 +895,12 @@ export default function App() {
                     value={form.outbound_price}
                     onChange={(e) => updateField("outbound_price", e.target.value)}
                     disabled={pending}
+                    aria-invalid={Boolean(fieldErrors.outbound_price) || undefined}
+                    aria-describedby={fieldErrors.outbound_price ? "outbound_price-error" : undefined}
                   />
+                  {fieldErrors.outbound_price && (
+                    <span className="field-error" id="outbound_price-error">{fieldErrors.outbound_price}</span>
+                  )}
                 </label>
                 <label className="field" htmlFor="weekly_frequency">
                   <span>Weekly frequency</span>
@@ -817,7 +914,12 @@ export default function App() {
                     value={form.weekly_frequency}
                     onChange={(e) => updateField("weekly_frequency", e.target.value)}
                     disabled={pending}
+                    aria-invalid={Boolean(fieldErrors.weekly_frequency) || undefined}
+                    aria-describedby={fieldErrors.weekly_frequency ? "weekly_frequency-error" : undefined}
                   />
+                  {fieldErrors.weekly_frequency && (
+                    <span className="field-error" id="weekly_frequency-error">{fieldErrors.weekly_frequency}</span>
+                  )}
                 </label>
               </div>
 
@@ -831,7 +933,12 @@ export default function App() {
                   value={form.delivery_window}
                   onChange={(e) => updateField("delivery_window", e.target.value)}
                   disabled={pending}
+                  aria-invalid={Boolean(fieldErrors.delivery_window) || undefined}
+                  aria-describedby={fieldErrors.delivery_window ? "delivery_window-error" : undefined}
                 />
+                {fieldErrors.delivery_window && (
+                  <span className="field-error" id="delivery_window-error">{fieldErrors.delivery_window}</span>
+                )}
               </label>
 
               <label className="field" htmlFor="margin_floor">
@@ -845,7 +952,12 @@ export default function App() {
                   value={form.margin_floor}
                   onChange={(e) => updateField("margin_floor", e.target.value)}
                   disabled={pending}
+                  aria-invalid={Boolean(fieldErrors.margin_floor) || undefined}
+                  aria-describedby={fieldErrors.margin_floor ? "margin_floor-error" : undefined}
                 />
+                {fieldErrors.margin_floor && (
+                  <span className="field-error" id="margin_floor-error">{fieldErrors.margin_floor}</span>
+                )}
               </label>
 
               <div className="form-actions">
@@ -875,6 +987,37 @@ export default function App() {
         </aside>
 
         <div className="results-column">
+          {loadError && (
+            <div className="banner banner-error" role="alert">
+              <strong>Unable to load demo request</strong>
+              <p>{loadError}</p>
+            </div>
+          )}
+
+          {errorBanner && (
+            <div
+              ref={errorBannerRef}
+              tabIndex={-1}
+              className={`banner ${errorBanner.kind === "review" ? "banner-review" : "banner-error"}`}
+              role="alert"
+            >
+              <strong>{errorBanner.title}</strong>
+              <ul>
+                {errorBanner.details.map((line, idx) => (
+                  <li key={idx}>{line}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {pending && (
+            <div className="banner banner-pending">
+              {baselineResult || currentResult
+                ? "Evaluating route costs and fleet availability… Previous completed results remain visible below."
+                : "Evaluating route costs and fleet availability…"}
+            </div>
+          )}
+
           <MarginScale baseline={baselineResult} current={currentResult} />
 
           {previousRepriceRef && (
@@ -911,7 +1054,7 @@ export default function App() {
                 currentResult
                   ? latestMatchesForm
                     ? `Evaluated in ${(currentResult.elapsed_ms / 1000).toFixed(2)}s`
-                    : "Out of date — inputs edited"
+                    : "Out of date — evaluate again"
                   : "Awaiting evaluation"
               }
               result={currentResult}
@@ -944,8 +1087,9 @@ export default function App() {
               <button
                 type="button"
                 className="btn btn-secondary"
-                disabled={pending || !currentResult}
+                disabled={!canDecline}
                 onClick={() => {
+                  if (!canDecline) return;
                   setLocalDecision("declined");
                   setStatusAnnouncement("Declined locally");
                 }}

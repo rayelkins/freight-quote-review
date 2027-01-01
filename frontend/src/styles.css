@@ -327,8 +327,12 @@ body {
   padding: 12px 16px;
   border-radius: var(--radius-control);
   border: 1px solid var(--border);
-  margin-bottom: 16px;
   font-size: 13px;
+}
+
+.banner:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .banner ul {
@@ -456,6 +460,23 @@ body {
 .field input:disabled {
   background: var(--surface-muted);
   color: var(--text-muted);
+}
+
+.scenario-control-invalid {
+  border-color: var(--decline-ink);
+  background: var(--decline-bg);
+}
+
+.field input[aria-invalid="true"] {
+  border-color: var(--decline-ink);
+  background: #fffafa;
+}
+
+.field .field-error {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--decline-ink);
+  line-height: 1.35;
 }
 
 .form-actions {
@@ -647,6 +668,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 0;
 }
 
 .quote-card-muted {
@@ -654,6 +676,16 @@ body {
 }
 
 .quote-card-muted .metric-primary {
+  font-weight: 500 !important;
+  color: var(--text-secondary);
+}
+
+.quote-card-stale .metric-grid,
+.quote-card-stale .terms-strip {
+  opacity: 0.72;
+}
+
+.quote-card-stale .metric-primary {
   font-weight: 500 !important;
   color: var(--text-secondary);
 }
@@ -859,6 +891,13 @@ body {
   background: #104224;
 }
 
+.btn-approve:disabled {
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  border-color: var(--border-strong);
+  opacity: 1;
+}
+
 .btn-secondary {
   background: var(--surface);
   color: var(--text-primary);
@@ -976,17 +1015,24 @@ body {
 }
 
 /* Wide desktop: keep decision 40px after schematic (24px row gap + 16px margin) */
-@media (min-width: 1081px) {
+@media (min-width: 1161px) {
   .header-decision {
     margin-left: 16px;
   }
 }
 
-/* Narrow screens */
-@media (max-width: 1080px) {
+/* Wrap header before Approved locally note squeezes route title */
+@media (max-width: 1160px) {
   .header-main-row {
     flex-wrap: wrap;
     gap: 16px 24px;
+  }
+}
+
+/* Stack sidebar early to avoid cramped cards and clipped tool log at 961-1080px */
+@media (max-width: 1080px) {
+  .desk-grid {
+    grid-template-columns: 1fr;
   }
 
   .route-schematic {
@@ -995,10 +1041,6 @@ body {
 }
 
 @media (max-width: 960px) {
-  .desk-grid {
-    grid-template-columns: 1fr;
-  }
-
   .header-main-row {
     display: flex;
     flex-wrap: wrap;
@@ -1084,5 +1126,40 @@ body {
 
   .cost-delta-sep {
     display: none;
+  }
+
+  .evidence-table {
+    min-width: 0;
+  }
+
+  .evidence-table thead {
+    display: none;
+  }
+
+  .evidence-table,
+  .evidence-table tbody,
+  .evidence-table tr,
+  .evidence-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .evidence-table tr {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .evidence-table td {
+    padding: 2px 0;
+    border-bottom: none;
+    text-align: left;
+  }
+
+  .evidence-table .num {
+    text-align: left;
+  }
+
+  .args-cell {
+    overflow-wrap: anywhere;
   }
 }
